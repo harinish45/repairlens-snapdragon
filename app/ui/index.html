@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RepairLens — AI Technician</title>
+<title>RepairLens — AI Technician on Snapdragon NPU</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23ffa00a'/></svg>">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
@@ -19,6 +19,7 @@
   <div class="badges">
     <span id="badge-net" class="badge badge-net">…</span>
     <span id="badge-ep" class="badge badge-ep">…</span>
+    <span id="badge-npu" class="badge badge-npu">NPU: Ready</span>
     <span id="badge-llm" class="badge badge-llm">…</span>
     <span id="badge-asr" class="badge badge-asr">…</span>
   </div>
@@ -34,9 +35,9 @@
 </div>
 
 <main id="grid">
-  <!-- CAMERA COLUMN -->
+  <!-- CAMERA & DAMAGE INSPECTION COLUMN -->
   <section class="panel" id="camera-panel">
-    <h2>Camera</h2>
+    <h2>Camera & Visual Inspection</h2>
     <div id="video-wrap">
       <video id="video" autoplay playsinline muted></video>
       <div id="video-placeholder">Camera off</div>
@@ -46,6 +47,18 @@
       <button id="btn-shot" class="btn btn-accent" disabled>Capture evidence</button>
     </div>
     <div id="vision-out" class="evidence-chip hidden">—</div>
+
+    <h2>Visual Damage Detection</h2>
+    <p class="hint">Upload frame to detect screen cracks, chassis dents & camera scratches.</p>
+    <div class="btn-row">
+      <input type="file" id="damage-file-input" accept="image/*" style="display: none;">
+      <button id="btn-upload-damage" class="btn btn-accent">Inspect Damage Frame</button>
+    </div>
+    <div id="damage-result-box" class="block hidden">
+      <h3>Damage Inspection Results</h3>
+      <div id="damage-summary" class="hint"></div>
+      <ul id="damage-findings-list" style="margin-top: 8px;"></ul>
+    </div>
 
     <h2>Microphone</h2>
     <div class="btn-row">
@@ -58,7 +71,7 @@
     <button id="btn-send-symptom" class="btn btn-wide">Send symptom</button>
   </section>
 
-  <!-- WORKFLOW COLUMN -->
+  <!-- WORKFLOW & DIAGNOSTICS COLUMN -->
   <section class="panel" id="flow-panel">
     <h2>Device</h2>
     <div id="device-buttons" class="btn-row"></div>
@@ -67,6 +80,54 @@
     <div id="state-line"><span class="state-pill" id="state-pill">IDLE</span></div>
     <div id="progress-track"><div id="progress-fill"></div></div>
     <p id="status-msg" class="status-msg">Ready. Select the device and describe the problem.</p>
+
+    <!-- HARDWARE DIAGNOSTICS SUITE -->
+    <div class="block">
+      <h3>Hardware Component Diagnostics</h3>
+      <p class="hint">Comprehensive battery SoH, display pixel check, touch grid & thermal telemetry.</p>
+      <div class="btn-row" style="margin-top: 8px;">
+        <button id="btn-run-hw" class="btn btn-accent">Run Hardware Diagnostics</button>
+      </div>
+      <div id="hw-result-box" class="hidden" style="margin-top: 10px;">
+        <div id="hw-score-badge" class="state-pill" style="margin-bottom: 8px;">Overall Health: —</div>
+        <div id="hw-details" style="font-size: 13px; line-height: 1.6;"></div>
+      </div>
+    </div>
+
+    <!-- REPAIR COST & DECISION MATRIX -->
+    <div class="block">
+      <h3>Repair Cost & Decision Matrix</h3>
+      <div class="btn-row" style="margin-bottom: 8px;">
+        <select id="currency-select" class="btn" style="padding: 6px 12px; background: #1e293b; color: #fff;">
+          <option value="USD">USD ($)</option>
+          <option value="EUR">EUR (€)</option>
+          <option value="GBP">GBP (£)</option>
+          <option value="INR">INR (₹)</option>
+          <option value="JPY">JPY (¥)</option>
+          <option value="CAD">CAD (CA$)</option>
+          <option value="AUD">AUD (A$)</option>
+        </select>
+        <button id="btn-estimate-cost" class="btn btn-accent">Estimate Repair Cost</button>
+      </div>
+      <div id="cost-result-box" class="hidden" style="margin-top: 8px;">
+        <div id="decision-badge" class="state-pill" style="margin-bottom: 6px;">—</div>
+        <div id="cost-breakdown" style="font-size: 13px; line-height: 1.6;"></div>
+      </div>
+    </div>
+
+    <!-- AUDIT REPORT EXPORT -->
+    <div class="block">
+      <h3>Diagnostic Audit Report</h3>
+      <p class="hint">Export verified offline diagnostic certification with SHA-256 fingerprint.</p>
+      <div class="btn-row" style="margin-top: 8px;">
+        <button id="btn-gen-audit" class="btn btn-go">Generate Full Audit Report</button>
+      </div>
+      <div id="audit-download-row" class="btn-row hidden" style="margin-top: 10px;">
+        <a id="link-audit-json" class="btn btn-accent" target="_blank">Export JSON</a>
+        <a id="link-audit-html" class="btn btn-accent" target="_blank">View HTML</a>
+        <a id="link-audit-pdf" class="btn btn-accent" target="_blank">Download PDF</a>
+      </div>
+    </div>
 
     <div id="evidence-block" class="block hidden">
       <h3>Evidence <span class="tag tag-observed">OBSERVED</span></h3>
@@ -112,10 +173,16 @@
     </div>
   </section>
 
-  <!-- SYSTEM COLUMN -->
+  <!-- SYSTEM & BENCHMARKS COLUMN -->
   <section class="panel" id="sys-panel">
-    <h2>Snapdragon / System</h2>
+    <h2>Snapdragon NPU / System</h2>
     <table id="sys-table"><tbody></tbody></table>
+
+    <h2>Snapdragon NPU Bridge Telemetry</h2>
+    <div class="btn-row" style="margin-bottom: 8px;">
+      <button id="btn-bench-npu" class="btn btn-accent">Benchmark NPU Model</button>
+    </div>
+    <div id="npu-telemetry-box" class="hint">NPU Bridge ready (Hexagon HTP / INT8).</div>
 
     <h2>Benchmarks</h2>
     <div id="bench-box" class="hint">Loading…</div>
@@ -126,7 +193,7 @@
 </main>
 
 <footer>
-  RepairLens runs fully locally on this device. Camera frames and audio never leave
+  RepairLens runs fully locally on Snapdragon NPU. Camera frames and audio never leave
   <code>localhost</code>. Evidence classification: OBSERVED / LIKELY / UNCERTAIN.
 </footer>
 

@@ -1,0 +1,71 @@
+device_id: laptop
+name: Snapdragon X Elite Laptop
+category: compute
+safety_class: low_voltage_user_serviceable
+summary: >-
+  Qualcomm Snapdragon X Elite Windows 11 Copilot+ PC. Diagnoses thermal throttling,
+  battery wear, keyboard/trackpad response, and display backlight bleed.
+
+components:
+  - id: display_panel
+    label: 14.5-inch 120Hz IPS/OLED Display
+  - id: battery_pack
+    label: 70Wh Lithium Battery
+  - id: status_led
+    label: Charging / Power Indicator LED
+
+indicators:
+  - id: status_led
+    component: status_led
+    observed_values:
+      - value: green_solid
+        meaning: Powered on, fully charged
+        confidence_hint: 0.95
+      - value: amber_solid
+        meaning: Charging or standby mode
+        confidence_hint: 0.90
+      - value: red_solid
+        meaning: Battery critical or thermal protection
+        confidence_hint: 0.90
+      - value: off
+        meaning: Powered down
+        confidence_hint: 0.90
+      - value: unknown
+        meaning: Unknown
+        confidence_hint: 0.0
+
+symptoms:
+  - id: overheating
+    keywords: [hot, fan, overheat, thermal, slow, throttling, warm]
+    description: Laptop fan spinning loud or throttling heavily
+  - id: display_glitch
+    keywords: [screen, flicker, display, line, panel, backlight]
+    description: Display flickering or backlight bleeding
+
+hypotheses:
+  - id: hyp_thermal_throttle
+    symptom: overheating
+    title: Cooling Channel Obstruction or Heatsink Paste Degradation
+    confidence: 0.85
+    evidence_requires_any: [led_amber_solid, led_green_solid, led_not_green]
+    evidence_excludes_any: []
+    action:
+      id: act_clean_vents
+      text: Elevate laptop base on a flat surface and inspect intake air grilles.
+      safety: safe
+      expected_visual_change:
+        indicator: status_led
+        to: green_solid
+      verification_note: Verify airflow is unobstructed and fan noise drops to idle.
+
+blocked_actions:
+  - pattern: "cut.*heatpipe"
+    reason: "Never cut or puncture sealed vapor chambers."
+
+escalation_conditions:
+  - "smoking laptop chassis"
+  - "sparking charging port"
+
+resolution_criteria:
+  overheating: "SoC temperature settles below 60C at idle."
+  display_glitch: "Display panel shows no flicker under refresh stress."

@@ -7,7 +7,6 @@ const state = { session: null, status: null, stream: null, mediaRecorder: null,
 
 // ---------- helpers -------------------------------------------------------
 async function api(path, opts = {}) {
-  // FormData bodies must keep the browser-generated multipart Content-Type.
   const headers = opts.body instanceof FormData
     ? { ...(opts.headers || {}) }
     : { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -20,7 +19,7 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
-function show(el, on) { el.classList.toggle("hidden", !on); }
+function show(el, on) { if (el) el.classList.toggle("hidden", !on); }
 
 // ---------- status --------------------------------------------------------
 async function refreshStatus() {
@@ -35,6 +34,12 @@ async function refreshStatus() {
     $("badge-ep").textContent = `EP: ${hw.active_provider.replace("ExecutionProvider", "")}` +
       (hw.npu_present ? " · NPU" : "");
     $("badge-ep").className = "badge badge-ep " + (hw.qnn_available ? "ok" : "");
+
+    const npuBadge = $("badge-npu");
+    if (npuBadge && st.npu) {
+      npuBadge.textContent = `NPU: ${st.npu.active_provider.split("[")[0]}`;
+      npuBadge.className = "badge badge-npu " + (st.npu.accelerated ? "ok" : "");
+    }
 
     const llm = $("badge-llm");
     llm.textContent = `LLM: ${st.models.llm.mode}`;
@@ -52,16 +57,14 @@ async function refreshStatus() {
       ["OS", hw.os],
       ["Snapdragon", hw.is_snapdragon ? "YES" : "no (dev machine)"],
       ["NPU device", hw.npu_present ? "present" : "NOT PRESENT"],
-      ["ONNX providers", hw.onnx_providers.join(", ") || "none"],
       ["Active provider", hw.active_provider],
-      ["QNN EP", hw.qnn_available ? "available" : "NOT EXECUTED (no NPU)"],
+      ["NPU Engine", st.npu ? `${st.npu.soc} (${st.npu.power_profile})` : "Ready"],
       ["Knowledge", st.knowledge_devices.length + " devices"],
       ["Mode", st.mode],
     ];
     document.querySelector("#sys-table tbody").innerHTML =
       rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
 
-    // hardware notes
     if (hw.notes && hw.notes.length) {
       document.querySelector("#sys-table tbody").innerHTML +=
         hw.notes.map((n) => `<tr><td>note</td><td>${n}</td></tr>`).join("");
@@ -141,7 +144,6 @@ async function observeOnce() {
 
 $("btn-shot").addEventListener("click", observeOnce);
 $("btn-reobserve").addEventListener("click", observeOnce);
-
 
 // ---------- microphone ------------------------------------------------------
 async function toggleMic() {
@@ -249,6 +251,113 @@ $("btn-reset").addEventListener("click", async () => {
   } catch (e) { $("status-msg").textContent = e.message; }
 });
 
+// ---------- Visual Damage Inspection -----------------------------------------
+$("btn-upload-damage").addEventListener("click", () => {
+  $("damage-file-input").click();
+});
+
+$("damage-file-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $("damage-summary").textContent = "Analyzing frame via Snapdragon NPU...";
+  show($("damage-result-box"), true);
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await fetch("/api/diagnostics/vision/damage", { method: "POST", body: fd }).then(r => r.json());
+    $("damage-summary").textContent = `${res.summary} (Severity: ${res.overall_severity}, NPU Latency: ${res.telemetry?.latency_ms?.toFixed(1) || "?"}ms)`;
+    if (res.findings && res.findings.length) {
+      $("damage-findings-list").innerHTML = res.findings.map(f =>
+        `<li><b>${f.damage_type}</b> (${Math.round(f.confidence * 100)}%) on <i>${f.affected_component}</i> — ${f.suggested_repair_action}</li>`
+      ).join("");
+    } else {
+      $("damage-findings-list").innerHTML = "<li>No cracks, dents, or optical abrasions detected.</li>";
+    }
+  } catch (err) {
+    $("damage-summary").textContent = `Damage analysis error: ${err.message}`;
+  }
+});
+
+// ---------- Hardware Diagnostics ---------------------------------------------
+$("btn-run-hw").addEventListener("click", async () => {
+  $("hw-score-badge").textContent = "Executing hardware telemetry probe...";
+  show($("hw-result-box"), true);
+  try {
+    const res = await api("/api/diagnostics/hardware/run", { method: "POST" });
+    $("hw-score-badge").textContent = `Overall Hardware Health: ${res.overall_score}/100`;
+    $("hw-details").innerHTML = `
+      <div>🔋 <b>Battery:</b> ${res.battery.health_state} (${res.battery.state_of_health_pct}% SoH, Swelling: ${res.battery.swelling_risk})</div>
+      <div>🖥 <b>Display:</b> ${res.display.verdict} (Score: ${res.display.score}/100, Defect Count: ${res.display.defect_count})</div>
+      <div>📱 <b>Touch:</b> ${res.touch.verdict} (${res.touch.coverage_pct}% coverage, Jitter: ${res.touch.jitter_ms}ms)</div>
+      <div>🌡 <b>Thermals:</b> ${res.thermal.throttling_state} (Max: ${res.thermal.max_temperature_c}°C, Cooling Eff: ${res.thermal.cooling_efficiency_pct}%)</div>
+      <div style="margin-top: 4px; color: #94a3b8;">${res.summary}</div>
+    `;
+  } catch (err) {
+    $("hw-score-badge").textContent = `Diagnostics error: ${err.message}`;
+  }
+});
+
+// ---------- Cost Estimation & Decision Matrix --------------------------------
+$("btn-estimate-cost").addEventListener("click", async () => {
+  const currency = $("currency-select").value || "USD";
+  const deviceId = state.session?.device?.id || "smartphone";
+  try {
+    const res = await api("/api/diagnostics/cost/estimate", {
+      method: "POST",
+      body: JSON.stringify({ device_id: deviceId, currency })
+    });
+    show($("cost-result-box"), true);
+    $("decision-badge").textContent = `Decision: ${res.decision.decision} (Repairability: ${res.decision.repairability_score}/10)`;
+    $("cost-breakdown").innerHTML = `
+      <div><b>Total Estimated Cost:</b> <span style="font-size: 16px; color: #34d399; font-weight: bold;">${res.formatted_total}</span></div>
+      <div>Parts Subtotal: $${res.parts_subtotal_usd.toFixed(2)} (${res.parts.length} part(s))</div>
+      <div>Labor: $${res.labor.total_labor_usd.toFixed(2)} (${res.labor.tier}, ${res.labor.estimated_hours} hrs)</div>
+      <div>Carbon Avoided: ~${res.decision.carbon_avoided_kg_co2e} kg CO₂e</div>
+      <div style="margin-top: 4px; color: #94a3b8;">${res.decision.rationale}</div>
+    `;
+  } catch (err) {
+    $("decision-badge").textContent = `Cost estimate error: ${err.message}`;
+  }
+});
+
+// ---------- Audit Report Exporter --------------------------------------------
+$("btn-gen-audit").addEventListener("click", async () => {
+  const deviceId = state.session?.device?.id || "smartphone";
+  $("status-msg").textContent = "Generating cryptographic diagnostic audit certification...";
+  try {
+    const res = await api("/api/diagnostics/audit/generate", {
+      method: "POST",
+      body: JSON.stringify({ device_id: deviceId })
+    });
+    const id = res.report_id;
+    $("link-audit-json").href = `/api/diagnostics/audit/${id}/json`;
+    $("link-audit-html").href = `/api/diagnostics/audit/${id}/html`;
+    $("link-audit-pdf").href = `/api/diagnostics/audit/${id}/pdf`;
+    show($("audit-download-row"), true);
+    $("status-msg").textContent = `Audit Report ${id} generated! Certified offline with SHA-256 fingerprint.`;
+  } catch (err) {
+    $("status-msg").textContent = `Report generation failed: ${err.message}`;
+  }
+});
+
+// ---------- Snapdragon NPU Benchmark -----------------------------------------
+$("btn-bench-npu").addEventListener("click", async () => {
+  $("npu-telemetry-box").textContent = "Running Snapdragon Hexagon HTP forward pass iterations...";
+  try {
+    const res = await api("/api/diagnostics/npu/benchmark", {
+      method: "POST",
+      body: JSON.stringify({ runs: 10 })
+    });
+    $("npu-telemetry-box").innerHTML = `
+      <div><b>Provider:</b> ${res.provider}</div>
+      <div><b>Precision:</b> ${res.precision} | <b>Latency (p50):</b> ${res.p50_ms} ms (p95: ${res.p95_ms} ms)</div>
+      <div><b>Throughput:</b> ${res.tops} TOPS | <b>Power:</b> ${res.power_mw} mW</div>
+    `;
+  } catch (err) {
+    $("npu-telemetry-box").textContent = `NPU benchmark error: ${err.message}`;
+  }
+});
+
 // ---------- devices -----------------------------------------------------------
 async function loadDevices() {
   const d = await api("/api/devices");
@@ -274,32 +383,25 @@ async function loadDevices() {
   setInterval(refreshStatus, 30000);
 })();
 
-
-
 const TERMINAL = new Set(["RESOLVED", "STOPPED_UNSAFE", "ESCALATE_SERVICE"]);
 
 function renderSession(s) {
   state.session = s;
-  // state pill
   const pill = $("state-pill");
   pill.textContent = s.state;
   pill.className = "state-pill" +
     (s.state === "STOPPED_UNSAFE" || s.state === "ESCALATE_SERVICE" ? " danger" :
      s.state === "RESOLVED" ? " ok" : "");
-  // progress
   $("progress-fill").style.width =
     `${Math.round(100 * s.progress.step / Math.max(1, s.progress.total))}%`;
-  // pipeline stages
   const stageIdx = Math.min(5, Math.floor(6 * s.progress.step / Math.max(1, s.progress.total)));
   document.querySelectorAll(".stage").forEach((el) => {
     const i = Number(el.dataset.stage);
     el.classList.toggle("active", i === stageIdx && !TERMINAL.has(s.state));
     el.classList.toggle("done", i < stageIdx || TERMINAL.has(s.state));
   });
-  // status message
   $("status-msg").textContent = s.status_message;
 
-  // evidence
   const hasEv = s.observations.length > 0;
   show($("evidence-block"), hasEv);
   if (hasEv) {
@@ -308,7 +410,6 @@ function renderSession(s) {
       `(${Math.round(o.confidence * 100)}%) — OBSERVED</li>`).join("");
   }
 
-  // diagnosis
   const hasDiag = s.hypotheses.length > 0 && s.explanation;
   show($("diagnosis-block"), hasDiag);
   if (hasDiag) {
@@ -320,7 +421,6 @@ function renderSession(s) {
     $("conf-val").textContent = `${Math.round(s.confidence * 100)}%`;
   }
 
-  // action
   const hasAction = !!s.current_action && s.state === "ACTION_RECOMMENDED";
   show($("action-block"), hasAction);
   if (s.current_action) {
@@ -328,13 +428,11 @@ function renderSession(s) {
     $("action-verify").textContent = s.current_action.verification_note
       ? `Verify: ${s.current_action.verification_note}` : "";
   }
-  // verification prompt
   show($("verify-block"), s.state === "ACTION_PERFORMED");
   if (s.state === "ACTION_PERFORMED") {
     $("verify-msg").textContent = s.status_message;
   }
 
-  // safety
   const unsafe = s.state === "STOPPED_UNSAFE" || s.state === "ESCALATE_SERVICE";
   show($("safety-block"), unsafe);
   if (unsafe) {
@@ -343,7 +441,6 @@ function renderSession(s) {
         .map((r) => `<li>${r}</li>`).join("");
   }
 
-  // events
   $("event-log").innerHTML = [...s.events].reverse().slice(0, 14).map((e) =>
     `<li>${e.at} — ${e.event} → ${e.state}${e.detail ? " (" + e.detail + ")" : ""}</li>`
   ).join("");

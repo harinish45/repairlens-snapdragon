@@ -1,0 +1,92 @@
+device_id: smartphone
+name: Snapdragon Mobile Reference Device
+category: mobile
+safety_class: low_voltage_battery_serviceable
+summary: >-
+  Qualcomm Snapdragon powered smartphone reference device. Diagnoses display damage,
+  touch digitizer response, battery wear, and camera lens defects.
+
+components:
+  - id: display_panel
+    label: OLED Touch Display Assembly
+  - id: battery_pack
+    label: Lithium-ion Pouch Battery Pack
+  - id: camera_module
+    label: Multi-lens Camera Array
+  - id: status_led
+    label: Notification LED / Display Indicator
+
+indicators:
+  - id: status_led
+    component: status_led
+    observed_values:
+      - value: green_solid
+        meaning: Battery charged, normal operation
+        confidence_hint: 0.95
+      - value: amber_solid
+        meaning: Charging or battery below 20%
+        confidence_hint: 0.90
+      - value: red_solid
+        meaning: Critical battery fault or thermal limit
+        confidence_hint: 0.90
+      - value: off
+        meaning: Powered off or sleep state
+        confidence_hint: 0.90
+      - value: unknown
+        meaning: Unrecognized visual state
+        confidence_hint: 0.0
+
+symptoms:
+  - id: cracked_screen
+    keywords: [crack, broken, glass, shattered, touch, display, lines]
+    description: Physical screen glass fractured or touch unresponsive
+  - id: battery_drain
+    keywords: [battery, charge, drain, dying, warm, hot, swelling]
+    description: Battery drains quickly or charges erratically
+  - id: blurry_camera
+    keywords: [camera, blur, scratch, lens, photo, picture, focus]
+    description: Camera photos blurry or lens glass scratched
+
+hypotheses:
+  - id: hyp_replace_screen
+    symptom: cracked_screen
+    title: Front OLED Glass Digitizer Damaged
+    confidence: 0.88
+    evidence_requires_any: [led_green_solid, led_not_green, led_off]
+    evidence_excludes_any: []
+    action:
+      id: act_inspect_display
+      text: Power down device and inspect glass fracture depth under bright bench lamp.
+      safety: safe
+      expected_visual_change:
+        indicator: status_led
+        to: green_solid
+      verification_note: Verify no internal OLED leakage or liquid bleeding into substrate.
+
+  - id: hyp_battery_health
+    symptom: battery_drain
+    title: Battery Electrochemical Degradation
+    confidence: 0.82
+    evidence_requires_any: [led_amber_solid, led_not_green, led_off]
+    evidence_excludes_any: []
+    action:
+      id: act_charge_cycle_check
+      text: Connect original 65W fast charger and monitor charge curve for 5 minutes.
+      safety: safe
+      expected_visual_change:
+        indicator: status_led
+        to: green_solid
+      verification_note: Check if indicator transitions from amber to solid green.
+
+blocked_actions:
+  - pattern: "pierce|puncture|bend.*battery"
+    reason: "Never puncture or physically deform lithium-ion battery cells."
+
+escalation_conditions:
+  - "swollen battery"
+  - "liquid ingress inside motherboard"
+
+resolution_criteria:
+  cracked_screen: "Display digitizer response confirmed 100% and cracks isolated."
+  battery_drain: "Battery health confirmed >= 80% SoH."
+  blurry_camera: "Camera lens scratch polished or sapphire glass replaced."
