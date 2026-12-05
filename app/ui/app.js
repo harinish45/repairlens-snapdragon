@@ -1,9 +1,19 @@
-/* RepairLens UI — localhost only. Talks to /api/*. */
+/* RepairLens UI — Talks to /api/* (Local Snapdragon NPU or Cloud Vercel Serverless). */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const state = { session: null, status: null, stream: null, mediaRecorder: null,
-                 chunks: [], recording: false };
+const BYOK_KEY_STORAGE = "repairlens_byok_key";
+const BYOK_PROV_STORAGE = "repairlens_byok_provider";
+
+const state = {
+  session: null,
+  status: null,
+  stream: null,
+  mediaRecorder: null,
+  chunks: [],
+  recording: false,
+  selectedDeviceId: "smartphone",
+};
 
 // ---------- helpers -------------------------------------------------------
 async function api(path, opts = {}) {
@@ -21,13 +31,31 @@ async function api(path, opts = {}) {
 
 function show(el, on) { if (el) el.classList.toggle("hidden", !on); }
 
+function getByokConfig() {
+  return {
+    api_key: localStorage.getItem(BYOK_KEY_STORAGE) || "",
+    ai_provider: localStorage.getItem(BYOK_PROV_STORAGE) || "gemini",
+  };
+}
+
+function syncByokUI() {
+  const { api_key, ai_provider } = getByokConfig();
+  if ($("byok-provider")) $("byok-provider").value = ai_provider;
+  if ($("byok-key")) $("byok-key").value = api_key;
+  if ($("byok-status")) {
+    $("byok-status").textContent = api_key
+      ? `Mode: BYOK (${ai_provider.toUpperCase()}) + Simulated NPU`
+      : "Mode: Simulated NPU + Template Reasoner";
+  }
+}
+
 // ---------- status --------------------------------------------------------
 async function refreshStatus() {
   try {
     const st = await api("/api/status");
     state.status = st;
     const net = $("badge-net");
-    net.textContent = st.offline ? "OFFLINE MODE" : "ONLINE — LOCAL";
+    net.textContent = st.vercel_serverless ? "CLOUD SERVERLESS" : (st.offline ? "OFFLINE MODE" : "ONLINE — LOCAL");
     net.className = "badge badge-net " + (st.offline ? "off" : "ok");
 
     const hw = st.hardware;
@@ -42,21 +70,20 @@ async function refreshStatus() {
     }
 
     const llm = $("badge-llm");
-    llm.textContent = `LLM: ${st.models.llm.mode}`;
-    llm.className = "badge badge-llm " + (st.models.llm.available ? "ok" : "off");
+    const byok = getByokConfig();
+    llm.textContent = byok.api_key ? `LLM: BYOK (${byok.ai_provider})` : `LLM: ${st.models.llm.mode}`;
+    llm.className = "badge badge-llm " + (st.models.llm.available || byok.api_key ? "ok" : "off");
 
     const asr = $("badge-asr");
-    const asrReady = st.models.asr.ready || !st.models.asr.error;
     asr.textContent = `ASR: ${st.models.asr.name}` + (st.models.asr.ready ? " ✓" : "");
     asr.className = "badge badge-asr " + (st.models.asr.error ? "err" : "ok");
 
-    // system table
     const rows = [
       ["CPU", hw.cpu],
       ["Architecture", hw.arch],
       ["OS", hw.os],
-      ["Snapdragon", hw.is_snapdragon ? "YES" : "no (dev machine)"],
-      ["NPU device", hw.npu_present ? "present" : "NOT PRESENT"],
+      ["Snapdragon", hw.is_snapdragon ? "YES" : "Simulated (Cloud/Dev)"],
+      ["NPU device", hw.npu_present ? "present" : "Simulated Hexagon HTP"],
       ["Active provider", hw.active_provider],
       ["NPU Engine", st.npu ? `${st.npu.soc} (${st.npu.power_profile})` : "Ready"],
       ["Knowledge", st.knowledge_devices.length + " devices"],
@@ -90,7 +117,27 @@ async function refreshBench() {
   }
 }
 
-// ---------- camera ---------------------------------------------------------
+// ---------- BYOK AI Config ------------------------------------------------
+$("btn-save-byok")?.addEventListener("click", () => {
+  const key = ($("byok-key")?.value || "").trim();
+  const prov = $("byok-provider")?.value || "gemini";
+  if (key) {
+    localStorage.setItem(BYOK_KEY_STORAGE, key);
+  } else {
+    localStorage.removeItem(BYOK_KEY_STORAGE);
+  }
+  localStorage.setItem(BYOK_PROV_STORAGE, prov);
+  syncByokUI();
+  refreshStatus();
+});
+
+$("btn-clear-byok")?.addEventListener("click", () => {
+  localStorage.removeItem(BYOK_KEY_STORAGE);
+  syncByokUI();
+  refreshStatus();
+});
+
+// ---------- camera & synthetic test frames --------------------------------
 $("btn-cam").addEventListener("click", async () => {
   if (state.stream) {
     state.stream.getTracks().forEach((t) => t.stop());
@@ -123,13 +170,53 @@ function captureFrame() {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
 }
 
-async function observeOnce() {
-  const blob = await captureFrame();
+function makeSyntheticLedBlob() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#0b0f17";
+  ctx.fillRect(0, 0, 256, 192);
+  // Amber LED glow in center
+  const grad = ctx.createRadialGradient(128, 96, 4, 128, 96, 42);
+  grad.addColorStop(0, "#ffb703");
+  grad.addColorStop(0.5, "#fb8500");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(128, 96, 42, 0, Math.PI * 2);
+  ctx.fill();
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+}
+
+function makeSyntheticCrackBlob() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 320;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#161b22";
+  ctx.fillRect(0, 0, 320, 320);
+  ctx.strokeStyle = "#f8fafc";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(40, 45);
+  ctx.lineTo(155, 160);
+  ctx.lineTo(275, 250);
+  ctx.moveTo(155, 160);
+  ctx.lineTo(255, 65);
+  ctx.moveTo(155, 160);
+  ctx.lineTo(65, 270);
+  ctx.stroke();
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+}
+
+async function submitObservationBlob(blob) {
   if (!blob) return;
   const fd = new FormData();
   fd.append("file", blob, "frame.jpg");
+  const devId = state.session?.device?.id || state.selectedDeviceId || "router";
   try {
-    const out = await api("/api/observe", { method: "POST", body: fd });
+    const out = await api(`/api/observe?device_id=${encodeURIComponent(devId)}`, { method: "POST", body: fd });
     renderSession(out);
     if (out.vision) {
       const v = out.vision;
@@ -142,8 +229,17 @@ async function observeOnce() {
   }
 }
 
+async function observeOnce() {
+  const blob = await captureFrame();
+  await submitObservationBlob(blob);
+}
+
 $("btn-shot").addEventListener("click", observeOnce);
 $("btn-reobserve").addEventListener("click", observeOnce);
+$("btn-sim-led")?.addEventListener("click", async () => {
+  const blob = await makeSyntheticLedBlob();
+  await submitObservationBlob(blob);
+});
 
 // ---------- microphone ------------------------------------------------------
 async function toggleMic() {
@@ -228,9 +324,12 @@ $("btn-record").addEventListener("click", () => {
 async function submitSymptom(text) {
   const t = (text ?? $("symptom-text").value).trim();
   if (!t) { $("status-msg").textContent = "Please describe the problem you are seeing."; return; }
+  const { api_key, ai_provider } = getByokConfig();
+  const deviceId = state.session?.device?.id || state.selectedDeviceId || "smartphone";
   try {
     renderSession(await api("/api/session/symptom", {
-      method: "POST", body: JSON.stringify({ text: t }),
+      method: "POST",
+      body: JSON.stringify({ text: t, device_id: deviceId, api_key, ai_provider }),
     }));
   } catch (e) {
     $("status-msg").textContent = e.message;
@@ -239,8 +338,12 @@ async function submitSymptom(text) {
 $("btn-send-symptom").addEventListener("click", () => submitSymptom());
 
 $("btn-done").addEventListener("click", async () => {
+  const deviceId = state.session?.device?.id || state.selectedDeviceId || "smartphone";
   try {
-    renderSession(await api("/api/session/action_done", { method: "POST", body: "{}" }));
+    renderSession(await api("/api/session/action_done", {
+      method: "POST",
+      body: JSON.stringify({ device_id: deviceId }),
+    }));
   } catch (e) { $("status-msg").textContent = e.message; }
 });
 
@@ -252,17 +355,11 @@ $("btn-reset").addEventListener("click", async () => {
 });
 
 // ---------- Visual Damage Inspection -----------------------------------------
-$("btn-upload-damage").addEventListener("click", () => {
-  $("damage-file-input").click();
-});
-
-$("damage-file-input").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+async function runDamageInspection(fileOrBlob, filename = "frame.jpg") {
   $("damage-summary").textContent = "Analyzing frame via Snapdragon NPU...";
   show($("damage-result-box"), true);
   const fd = new FormData();
-  fd.append("file", file);
+  fd.append("file", fileOrBlob, filename);
   try {
     const res = await fetch("/api/diagnostics/vision/damage", { method: "POST", body: fd }).then(r => r.json());
     $("damage-summary").textContent = `${res.summary} (Severity: ${res.overall_severity}, NPU Latency: ${res.telemetry?.latency_ms?.toFixed(1) || "?"}ms)`;
@@ -273,9 +370,26 @@ $("damage-file-input").addEventListener("change", async (e) => {
     } else {
       $("damage-findings-list").innerHTML = "<li>No cracks, dents, or optical abrasions detected.</li>";
     }
+    window.repairLensHud3D?.updateTelemetry({ damageSeverity: res.overall_severity, npuBurst: true });
+    window.repairLensHud3D?.selectSubsystem("display");
   } catch (err) {
     $("damage-summary").textContent = `Damage analysis error: ${err.message}`;
   }
+}
+
+$("btn-upload-damage").addEventListener("click", () => {
+  $("damage-file-input").click();
+});
+
+$("damage-file-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  await runDamageInspection(file, file.name);
+});
+
+$("btn-sim-crack")?.addEventListener("click", async () => {
+  const blob = await makeSyntheticCrackBlob();
+  await runDamageInspection(blob, "synthetic_crack.jpg");
 });
 
 // ---------- Hardware Diagnostics ---------------------------------------------
@@ -292,6 +406,12 @@ $("btn-run-hw").addEventListener("click", async () => {
       <div>🌡 <b>Thermals:</b> ${res.thermal.throttling_state} (Max: ${res.thermal.max_temperature_c}°C, Cooling Eff: ${res.thermal.cooling_efficiency_pct}%)</div>
       <div style="margin-top: 4px; color: #94a3b8;">${res.summary}</div>
     `;
+    window.repairLensHud3D?.updateTelemetry({
+      batteryPct: res.battery.state_of_health_pct,
+      maxTempC: res.thermal.max_temperature_c,
+      npuBurst: true,
+    });
+    window.repairLensHud3D?.selectSubsystem("battery");
   } catch (err) {
     $("hw-score-badge").textContent = `Diagnostics error: ${err.message}`;
   }
@@ -300,7 +420,7 @@ $("btn-run-hw").addEventListener("click", async () => {
 // ---------- Cost Estimation & Decision Matrix --------------------------------
 $("btn-estimate-cost").addEventListener("click", async () => {
   const currency = $("currency-select").value || "USD";
-  const deviceId = state.session?.device?.id || "smartphone";
+  const deviceId = state.session?.device?.id || state.selectedDeviceId || "smartphone";
   try {
     const res = await api("/api/diagnostics/cost/estimate", {
       method: "POST",
@@ -322,7 +442,7 @@ $("btn-estimate-cost").addEventListener("click", async () => {
 
 // ---------- Audit Report Exporter --------------------------------------------
 $("btn-gen-audit").addEventListener("click", async () => {
-  const deviceId = state.session?.device?.id || "smartphone";
+  const deviceId = state.session?.device?.id || state.selectedDeviceId || "smartphone";
   $("status-msg").textContent = "Generating cryptographic diagnostic audit certification...";
   try {
     const res = await api("/api/diagnostics/audit/generate", {
@@ -330,11 +450,12 @@ $("btn-gen-audit").addEventListener("click", async () => {
       body: JSON.stringify({ device_id: deviceId })
     });
     const id = res.report_id;
-    $("link-audit-json").href = `/api/diagnostics/audit/${id}/json`;
-    $("link-audit-html").href = `/api/diagnostics/audit/${id}/html`;
-    $("link-audit-pdf").href = `/api/diagnostics/audit/${id}/pdf`;
+    const qs = `?device_id=${encodeURIComponent(deviceId)}`;
+    $("link-audit-json").href = `/api/diagnostics/audit/${id}/json${qs}`;
+    $("link-audit-html").href = `/api/diagnostics/audit/${id}/html${qs}`;
+    $("link-audit-pdf").href = `/api/diagnostics/audit/${id}/pdf${qs}`;
     show($("audit-download-row"), true);
-    $("status-msg").textContent = `Audit Report ${id} generated! Certified offline with SHA-256 fingerprint.`;
+    $("status-msg").textContent = `Audit Report ${id} generated! Certified with SHA-256 fingerprint.`;
   } catch (err) {
     $("status-msg").textContent = `Report generation failed: ${err.message}`;
   }
@@ -353,6 +474,8 @@ $("btn-bench-npu").addEventListener("click", async () => {
       <div><b>Precision:</b> ${res.precision} | <b>Latency (p50):</b> ${res.p50_ms} ms (p95: ${res.p95_ms} ms)</div>
       <div><b>Throughput:</b> ${res.tops} TOPS | <b>Power:</b> ${res.power_mw} mW</div>
     `;
+    window.repairLensHud3D?.updateTelemetry({ npuBurst: true });
+    window.repairLensHud3D?.selectSubsystem("npu");
   } catch (err) {
     $("npu-telemetry-box").textContent = `NPU benchmark error: ${err.message}`;
   }
@@ -365,6 +488,8 @@ async function loadDevices() {
     `<button class="btn" data-id="${dev.id}">${dev.name}</button>`).join("");
   $("device-buttons").querySelectorAll("button").forEach((b) => {
     b.addEventListener("click", async () => {
+      state.selectedDeviceId = b.dataset.id;
+      window.repairLensHud3D?.setDeviceProfile(b.dataset.id);
       try {
         renderSession(await api("/api/session/device", {
           method: "POST", body: JSON.stringify({ device_id: b.dataset.id }),
@@ -376,6 +501,7 @@ async function loadDevices() {
 
 // ---------- init ---------------------------------------------------------------
 (async function init() {
+  syncByokUI();
   try { renderSession(await api("/api/session")); } catch (_) { /* server down */ }
   await loadDevices();
   await refreshStatus();
@@ -387,6 +513,10 @@ const TERMINAL = new Set(["RESOLVED", "STOPPED_UNSAFE", "ESCALATE_SERVICE"]);
 
 function renderSession(s) {
   state.session = s;
+  if (s.device?.id) {
+    state.selectedDeviceId = s.device.id;
+    window.repairLensHud3D?.setDeviceProfile(s.device.id);
+  }
   const pill = $("state-pill");
   pill.textContent = s.state;
   pill.className = "state-pill" +
@@ -413,8 +543,12 @@ function renderSession(s) {
   const hasDiag = s.hypotheses.length > 0 && s.explanation;
   show($("diagnosis-block"), hasDiag);
   if (hasDiag) {
-    $("explanation").textContent = s.explanation +
-      (s.explanation_source === "llm" ? "  [local LLM]" : "  [template]");
+    const srcLabel = s.explanation_source === "llm"
+      ? "  [local LLM]"
+      : s.explanation_source.startsWith("byok-")
+        ? `  [${s.explanation_source.toUpperCase()}]`
+        : "  [template / Simulated NPU]";
+    $("explanation").textContent = s.explanation + srcLabel;
     $("hyp-list").innerHTML = s.hypotheses.map((h) =>
       `<li>${h.title} — ${Math.round(h.confidence * 100)}%</li>`).join("");
     $("conf-fill").style.width = `${Math.round(s.confidence * 100)}%`;

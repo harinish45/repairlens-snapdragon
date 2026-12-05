@@ -41,6 +41,10 @@ class Reasoner:
             return False
         if self._healthy is not None:
             return self._healthy
+        # In serverless cloud environments (e.g. Vercel), avoid 2s localhost probe unless explicitly configured
+        if os.environ.get("VERCEL") and not os.environ.get("RL_LLM_HOST"):
+            self._healthy = False
+            return False
         try:
             req = urllib.request.Request(f"http://{self.host}:{self.port}/health", method="GET")
             with urllib.request.urlopen(req, timeout=2):
@@ -100,6 +104,93 @@ class Reasoner:
                                                       hypotheses, next_action),
                                "template",
                                round((time.perf_counter() - started) * 1000, 1))
+
+    def explain_with_byok(
+        self,
+        device_name: str,
+        symptom: str,
+        evidence_line: str,
+        hypotheses: list[dict[str, Any]],
+        next_action: str,
+        api_key: str | None = None,
+        provider: str = "gemini",
+    ) -> ReasoningResult:
+        """Use user-supplied BYOK key (Gemini or OpenAI) if provided; else fall back cleanly."""
+        import time
+
+        started = time.perf_counter()
+        key = (api_key or "").strip()
+        if not key:
+            return self.explain(device_name, symptom, evidence_line, hypotheses, next_action)
+
+        hyp_lines = "\n".join(
+            f"- {h.get('title')} (confidence {h.get('confidence')})" for h in hypotheses[:3]
+        ) or "- General hardware anomaly"
+        prompt = (
+            "You are RepairLens, a careful device repair assistant running alongside Snapdragon NPU diagnostics. "
+            "Explain in max 3 concise sentences why this is the likely cause and what safe check to do next. "
+            "Never suggest opening sealed batteries or mains-voltage work.\n"
+            f"Device: {device_name}\nSymptom: {symptom}\n"
+            f"Observed evidence: {evidence_line or 'N/A'}\nCandidate causes:\n{hyp_lines}\n"
+            f"Next safe action: {next_action}\nExplanation:"
+        )
+        try:
+            prov = (provider or "gemini").strip().lower()
+            if prov == "openai":
+                text = self._chat_openai_byok(key, prompt)
+            else:
+                text = self._chat_gemini_byok(key, prompt)
+            if text:
+                return ReasoningResult(
+                    _sanitize(text),
+                    f"byok-{prov}",
+                    round((time.perf_counter() - started) * 1000, 1),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BYOK %s call failed, falling back to template: %s", provider, exc)
+        return ReasoningResult(
+            self._template_explain(device_name, symptom, evidence_line, hypotheses, next_action),
+            "template",
+            round((time.perf_counter() - started) * 1000, 1),
+        )
+
+    def _chat_gemini_byok(self, api_key: str, prompt: str) -> str:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.0-flash:generateContent?key={api_key}"
+        )
+        payload = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"maxOutputTokens": 200, "temperature": 0.2},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            url, data=payload, headers={"Content-Type": "application/json"}, method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        return str(parts[0].get("text", "")).strip() if parts else ""
+
+    def _chat_openai_byok(self, api_key: str, prompt: str) -> str:
+        payload = json.dumps({
+            "model": "gpt-4o-mini",
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 200,
+            "temperature": 0.2,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return str(data["choices"][0]["message"]["content"]).strip()
 
     def structure_symptom(self, raw_text: str, known_symptoms: list[dict[str, Any]]) -> ReasoningResult:
         """Map user text to a known symptom id (deterministic keyword fallback)."""

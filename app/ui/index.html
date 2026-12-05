@@ -6,6 +6,14 @@
 <title>RepairLens — AI Technician on Snapdragon NPU</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23ffa00a'/></svg>">
 <link rel="stylesheet" href="/static/styles.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
 </head>
 <body>
 <header id="topbar">
@@ -34,25 +42,80 @@
   <div class="stage" data-stage="5">VERIFY</div>
 </div>
 
+<!-- 3D EXPLODED HARDWARE WIREFRAME HUD -->
+<section id="hud3d-section" class="panel">
+  <div class="hud3d-header">
+    <div>
+      <h2>3D Exploded Hardware Wireframe HUD</h2>
+      <p class="hint">Drag to orbit · Scroll to zoom · Click any 3D layer to inspect Snapdragon NPU &amp; chassis telemetry</p>
+    </div>
+    <div class="hud3d-toolbar">
+      <label class="hud3d-slider-wrap">
+        <span>Explode</span>
+        <input id="hud3d-explode" type="range" min="0" max="100" value="72" aria-label="Explode hardware layers">
+        <span id="hud3d-explode-val">72%</span>
+      </label>
+      <button id="hud3d-autorotate" class="btn">Pause Orbit</button>
+      <button id="hud3d-reset" class="btn btn-ghost">Reset View</button>
+    </div>
+  </div>
+  <div class="hud3d-body">
+    <div id="hud3d-stage" aria-label="Interactive 3D Exploded Device Wireframe"></div>
+    <aside class="hud3d-inspector">
+      <div class="hud3d-layer-pills">
+        <button class="btn hud-pill" data-hud-layer="display">Display</button>
+        <button class="btn hud-pill" data-hud-layer="camera">Camera</button>
+        <button class="btn hud-pill active" data-hud-layer="npu">Hexagon NPU</button>
+        <button class="btn hud-pill" data-hud-layer="battery">Battery</button>
+        <button class="btn hud-pill" data-hud-layer="chassis">Chassis</button>
+      </div>
+      <div class="hud3d-card">
+        <div class="tag tag-observed">LIVE TELEMETRY LAYER</div>
+        <h3 id="hud3d-sel-title">Snapdragon Hexagon HTP NPU</h3>
+        <div id="hud3d-sel-spec" class="hud3d-spec">Qualcomm AI Engine · INT8/INT4 · 45+ TOPS</div>
+        <p id="hud3d-sel-detail" class="hint">Runs local vision damage &amp; telemetry kernels with sub-8ms quantized latency.</p>
+      </div>
+      <div class="hud3d-byok">
+        <h3>BYOK AI &amp; Cloud NPU Fallback</h3>
+        <p class="hint">Optional key stays in browser localStorage. Leave blank for deterministic Simulated NPU mode.</p>
+        <div class="btn-row">
+          <select id="byok-provider" class="btn" aria-label="AI Provider">
+            <option value="gemini">Gemini (BYOK)</option>
+            <option value="openai">OpenAI (BYOK)</option>
+          </select>
+          <input id="byok-key" type="password" placeholder="Optional API key (or leave empty for Demo)" autocomplete="off">
+        </div>
+        <div class="btn-row">
+          <button id="btn-save-byok" class="btn btn-accent">Save Key</button>
+          <button id="btn-clear-byok" class="btn btn-ghost">Use Demo Mode</button>
+        </div>
+        <div id="byok-status" class="hint">Mode: Simulated NPU + Template Reasoner</div>
+      </div>
+    </aside>
+  </div>
+</section>
+
 <main id="grid">
   <!-- CAMERA & DAMAGE INSPECTION COLUMN -->
   <section class="panel" id="camera-panel">
-    <h2>Camera & Visual Inspection</h2>
+    <h2>Camera &amp; Visual Inspection</h2>
     <div id="video-wrap">
       <video id="video" autoplay playsinline muted></video>
-      <div id="video-placeholder">Camera off</div>
+      <div id="video-placeholder">Camera off (or use 1-click synthetic test frames below)</div>
     </div>
     <div class="btn-row">
       <button id="btn-cam" class="btn">Start camera</button>
       <button id="btn-shot" class="btn btn-accent" disabled>Capture evidence</button>
+      <button id="btn-sim-led" class="btn btn-go">Sim Amber Blink LED</button>
     </div>
     <div id="vision-out" class="evidence-chip hidden">—</div>
 
     <h2>Visual Damage Detection</h2>
-    <p class="hint">Upload frame to detect screen cracks, chassis dents & camera scratches.</p>
+    <p class="hint">Upload frame or run a synthetic crack test to detect screen cracks, chassis dents &amp; lens scratches.</p>
     <div class="btn-row">
       <input type="file" id="damage-file-input" accept="image/*" style="display: none;">
       <button id="btn-upload-damage" class="btn btn-accent">Inspect Damage Frame</button>
+      <button id="btn-sim-crack" class="btn">Sim Cracked Screen</button>
     </div>
     <div id="damage-result-box" class="block hidden">
       <h3>Damage Inspection Results</h3>
@@ -60,14 +123,14 @@
       <ul id="damage-findings-list" style="margin-top: 8px;"></ul>
     </div>
 
-    <h2>Microphone</h2>
+    <h2>Microphone &amp; Symptom</h2>
     <div class="btn-row">
       <button id="btn-mic" class="btn">Start microphone</button>
       <button id="btn-record" class="btn btn-accent" disabled>Record symptom</button>
     </div>
     <div id="mic-state" class="hint">Microphone idle</div>
     <input id="symptom-text" type="text"
-           placeholder="…or type the problem, e.g. 'wifi not connecting'">
+           placeholder="…or type the problem, e.g. 'battery drains fast and gets hot'">
     <button id="btn-send-symptom" class="btn btn-wide">Send symptom</button>
   </section>
 
@@ -84,7 +147,7 @@
     <!-- HARDWARE DIAGNOSTICS SUITE -->
     <div class="block">
       <h3>Hardware Component Diagnostics</h3>
-      <p class="hint">Comprehensive battery SoH, display pixel check, touch grid & thermal telemetry.</p>
+      <p class="hint">Comprehensive battery SoH, display pixel check, touch grid &amp; thermal telemetry.</p>
       <div class="btn-row" style="margin-top: 8px;">
         <button id="btn-run-hw" class="btn btn-accent">Run Hardware Diagnostics</button>
       </div>
@@ -96,7 +159,7 @@
 
     <!-- REPAIR COST & DECISION MATRIX -->
     <div class="block">
-      <h3>Repair Cost & Decision Matrix</h3>
+      <h3>Repair Cost &amp; Decision Matrix</h3>
       <div class="btn-row" style="margin-bottom: 8px;">
         <select id="currency-select" class="btn" style="padding: 6px 12px; background: #1e293b; color: #fff;">
           <option value="USD">USD ($)</option>
@@ -118,7 +181,7 @@
     <!-- AUDIT REPORT EXPORT -->
     <div class="block">
       <h3>Diagnostic Audit Report</h3>
-      <p class="hint">Export verified offline diagnostic certification with SHA-256 fingerprint.</p>
+      <p class="hint">Export verified diagnostic certification with SHA-256 integrity fingerprint.</p>
       <div class="btn-row" style="margin-top: 8px;">
         <button id="btn-gen-audit" class="btn btn-go">Generate Full Audit Report</button>
       </div>
@@ -193,10 +256,11 @@
 </main>
 
 <footer>
-  RepairLens runs fully locally on Snapdragon NPU. Camera frames and audio never leave
-  <code>localhost</code>. Evidence classification: OBSERVED / LIKELY / UNCERTAIN.
+  RepairLens runs locally on Snapdragon NPU or in Cloud Simulated NPU + BYOK mode on Vercel.
+  Evidence classification: OBSERVED / LIKELY / UNCERTAIN.
 </footer>
 
+<script type="module" src="/static/hud3d.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

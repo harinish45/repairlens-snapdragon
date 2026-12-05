@@ -1,0 +1,12 @@
+# RepairLens — Full Local Snapdragon / Offline ASR Stack (Windows / Linux, Python >= 3.11)
+# Install: python -m pip install -r requirements-local.txt
+
+-r requirements.txt
+
+# Offline Whisper ASR (PyAV 18.x required by faster-whisper 1.2.1)
+av==18.1.0
+faster-whisper==1.2.1
+ctranslate2==4.8.2
+
+# Runtime profile / QNN NPU probing
+onnxruntime==1.29.0

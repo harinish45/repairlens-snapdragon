@@ -5,13 +5,14 @@
 **AI-Powered Device Repair Assistant on Snapdragon NPU**
 
 [![CI](https://github.com/harinish45/repairlens-snapdragon/actions/workflows/ci.yml/badge.svg)](https://github.com/harinish45/repairlens-snapdragon/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel-000000?logo=vercel&logoColor=white)](https://repairlens-snapdragon.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](https://python.org)
 [![Snapdragon](https://img.shields.io/badge/Snapdragon-NPU-FF0000?logo=qualcomm&logoColor=white)](https://developer.qualcomm.com)
 
-> *Offline-first multimodal repair assistant: SEEs the device, HEARs the complaint, DIAGNOSES faults, GUIDES repair step-by-step*
+> *Offline-first & cloud-ready multimodal repair assistant: SEEs the device, HEARs the complaint, DIAGNOSES faults, GUIDES repair step-by-step*
 
-[📋 TODO](TODO.md) · [📊 Benchmarks](benchmarks/) · [📚 Docs](docs/)
+[🌐 Live Deployment](https://repairlens-snapdragon.vercel.app) · [📋 TODO](TODO.md) · [📊 Benchmarks](benchmarks/) · [📚 Docs](docs/)
 
 </div>
 
@@ -77,11 +78,16 @@ xychart-beta
 
 ## 🚀 Quick Start
 
+**Live Web App (Vercel Serverless + Simulated Snapdragon NPU + BYOK):** [https://repairlens-snapdragon.vercel.app](https://repairlens-snapdragon.vercel.app)
+
+Features an interactive **3D Exploded Hardware Wireframe HUD** (Three.js / WebGL), synthetic frame & LED test triggers, hardware diagnostics suite, cost decision matrix, and optional BYOK Gemini/OpenAI reasoning with deterministic template fallback.
+
+### Run Locally
 ```bash
 git clone https://github.com/harinish45/repairlens-snapdragon.git
 cd repairlens-snapdragon
-pip install -r requirements.txt
-python app/main.py
+pip install -r requirements.txt          # Core FastAPI + CV + reporting stack (or requirements-local.txt for Whisper ASR + ONNX)
+uvicorn app.main:app --reload
 ```
 
 ---
