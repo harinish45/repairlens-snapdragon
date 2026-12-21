@@ -4,7 +4,6 @@
 
 **AI-Powered Device Repair Assistant on Snapdragon NPU**
 
-[![CI](https://github.com/harinish45/repairlens-snapdragon/actions/workflows/ci.yml/badge.svg)](https://github.com/harinish45/repairlens-snapdragon/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel-000000?logo=vercel&logoColor=white)](https://repairlens-snapdragon.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](https://python.org)
